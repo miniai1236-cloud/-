@@ -183,6 +183,12 @@
         .badge.soon { background: #dbeafe; color: var(--blue); }
         .badge.now { background: var(--green); color: #fff; }
         .badge.done { background: #f1f5f9; color: var(--muted); }
+        .badge.share { background: #fef3c7; color: #92400e; }
+        .family-share { border: 1px solid var(--green-line); background: var(--green-soft); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
+        .family-share h4 { margin: 0 0 6px; font-size: 15px; font-weight: normal; color: var(--ink); }
+        .family-share p { margin: 0 0 8px; font-size: 12px; color: var(--sub); }
+        .share-code { font-size: 26px; letter-spacing: 4px; text-align: center; color: var(--ink); background: #fff; border: 1px dashed var(--green); border-radius: 10px; padding: 8px; margin: 4px 0 10px; user-select: all; }
+        .sync-status { font-size: 12px; color: var(--sub); text-align: center; margin-top: 2px; }
 
         /* 지도 */
         #map {
@@ -579,6 +585,17 @@
                     <div class="label" style="margin:6px 0 0">날짜는 비워두고 나중에 정해도 돼요.</div>
                 </div>
 
+                <div id="joinSection" class="hidden">
+                    <h3 class="title">👨‍👩‍👧 가족 여행에 들어가기</h3>
+                    <div class="box">
+                        <div class="row">
+                            <input type="text" id="joinCode" class="input" maxlength="12" autocapitalize="characters" autocomplete="off" placeholder="가족에게 받은 초대 코드 8자리">
+                            <button class="btn" onclick="joinFromInput()">들어가기</button>
+                        </div>
+                        <div class="label" style="margin:6px 0 0">코드로 들어가면 가족과 같은 여행을 함께 보고 고칠 수 있어요.</div>
+                    </div>
+                </div>
+
                 <h3 class="title">🗺️ 나의 여행 목록</h3>
                 <div id="tripList"></div>
 
@@ -589,7 +606,7 @@
                         <button class="btn ghost" style="flex:1" onclick="$('restoreFile').click()">📂 불러오기</button>
                     </div>
                     <input type="file" id="restoreFile" accept=".json,application/json" class="hidden" onchange="restoreTrips(this)">
-                    <div class="label" style="margin:6px 0 0">여행은 이 기기에만 저장돼요. 휴대폰을 바꾸거나 브라우저 기록을 지우기 전에 백업해 두세요.</div>
+                    <div class="label" style="margin:6px 0 0">여행은 이 기기에 저장돼요. (가족과 같이 고치는 여행은 온라인에도 저장돼요) 휴대폰을 바꾸거나 브라우저 기록을 지우기 전에 백업해 두세요.</div>
                 </div>
             </div>
 
@@ -774,11 +791,12 @@
         <div id="shareModal" class="modal hidden" onclick="if (event.target === this) closeShare()">
             <div class="sheet">
                 <h3>📤 여행 공유하기</h3>
-                <button class="btn block" onclick="shareTripLink()">🔗 가족에게 여행 계획 보내기<small>링크를 열면 이 앱에 여행이 그대로 담겨요</small></button>
+                <div id="familyShare" class="family-share"></div>
+                <button class="btn block" onclick="shareTripLink()">🔗 복사본 보내기<small>링크를 열면 받는 사람 앱에 여행이 그대로 담겨요</small></button>
                 <button class="btn block blue" onclick="shareSummary()">📝 요약 글로 보내기 (카톡 등)</button>
                 <button class="btn block ghost" onclick="downloadSummary()">📥 텍스트 파일로 저장</button>
                 <button class="btn block ghost" onclick="closeShare()">닫기</button>
-                <p style="margin:4px 0 0; font-size:12px; color:var(--muted)">링크로 보낸 여행은 받는 사람 휴대폰에 복사본으로 저장돼요. 이후 고친 내용은 자동으로 맞춰지지 않으니, 바뀌면 다시 보내 주세요.</p>
+                <p style="margin:4px 0 0; font-size:12px; color:var(--muted)">복사본은 받는 사람 휴대폰에 따로 저장돼서, 이후 고친 내용이 자동으로 맞춰지지 않아요. 계속 같이 고치려면 위의 '가족과 같이 고치기'를 쓰세요.</p>
             </div>
         </div>
 
@@ -790,9 +808,30 @@
         // (비워두면 ⚙️ 설정에서 입력한 키를 쓰고, 키가 없으면 기본 무료 지도로 동작)
         const KAKAO_JS_KEY = '92facf1f31fe1e92767ba6045607f9f6';    // 카카오맵 JavaScript 키
 
+        // 👨‍👩‍👧 가족과 같이 고치기 (Firebase)
+        // Firebase 콘솔 → 프로젝트 설정 → 내 앱(웹 앱)에 나오는 firebaseConfig 값을 아래 null 자리에 붙여 넣으세요.
+        // null 그대로 두면 같이 고치기 없이 지금처럼 이 기기에만 저장돼요. 방법은 README.md에 있어요.
+        // (이 값은 원래 공개되는 값이라 코드에 넣어도 괜찮아요. 보안은 Firestore 규칙이 맡아요)
+        const FIREBASE_CONFIG = null;
+        /* 붙여 넣은 모양 예시:
+        const FIREBASE_CONFIG = {
+            apiKey: "AIza...",
+            authDomain: "my-trip.firebaseapp.com",
+            projectId: "my-trip",
+            storageBucket: "my-trip.firebasestorage.app",
+            messagingSenderId: "1234567890",
+            appId: "1:1234567890:web:abcdef"
+        };
+        */
+        const FIREBASE_SDK = 'https://www.gstatic.com/firebasejs/13.5.1';
+
         const STORAGE_KEY = 'travelPlanner.trips';
         const KAKAO_KEY_STORAGE = 'travelPlanner.kakaoKey';
         const MAP_PREF_STORAGE = 'travelPlanner.mapProvider';
+        const SYNC_BASE_STORAGE = 'travelPlanner.syncBase';
+        const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // 헷갈리는 0/O, 1/I 뺌
+        const CODE_RE = /^[A-HJ-NP-Z2-9]{8}$/;
+        const SYNC_FIELDS = ['title', 'startDate', 'endDate', 'locations', 'schedules', 'budget', 'expenses', 'people', 'members', 'checklist'];
         const DEFAULT_DAYS = 5;
         const MAX_DAYS = 30;
         const KOREA_CENTER = { lat: 36.5, lng: 127.8 };
@@ -874,7 +913,8 @@
                 members,
                 checklist: list(t.checklist)
                     .map(c => ({ text: text(c.text, 100).trim(), done: c.done === true }))
-                    .filter(c => c.text)
+                    .filter(c => c.text),
+                shareCode: CODE_RE.test(t.shareCode) ? t.shareCode : ''   // 가족과 같이 고치는 여행의 초대 코드
             };
         }
 
@@ -883,10 +923,21 @@
             return typeof url === 'string' && /^https?:\/\//i.test(url) ? url : '';
         }
 
+        let saveWarnedAt = 0;
         function saveTrips() {
+            let ok = true;
             try {
                 localStorage.setItem(STORAGE_KEY, JSON.stringify(tripsData));
-            } catch (e) {}
+            } catch (e) {
+                ok = false;
+                // 저장 공간이 꽉 찼거나 사생활 보호 모드 등으로 저장이 막힌 경우: 조용히 넘어가지 않고 알려줌
+                if (Date.now() - saveWarnedAt > 10000) {
+                    saveWarnedAt = Date.now();
+                    toast('⚠️ 저장하지 못했어요. 휴대폰 저장 공간이 부족하거나 저장이 막혀 있어요. 홈의 💾 백업 파일 저장을 눌러 두세요.');
+                }
+            }
+            Sync.schedulePush();
+            return ok;
         }
 
         // 사용자가 입력한 글자가 HTML로 해석되지 않도록 변환
@@ -936,6 +987,8 @@
 
         // 현재 여행의 모든 화면 다시 그리기
         function refreshTrip() {
+            $('headerTitle').innerText = cur().title + ' ✏️';
+            if (document.activeElement !== $('peopleCount')) $('peopleCount').value = cur().people || 2;
             renderPlaces();
             drawMap();
             renderScheduleTab();
@@ -989,6 +1042,10 @@
         function validRange(start, end) {
             if (end && !start) { toast('출발일을 먼저 골라주세요!'); return false; }
             if (start && end && end < start) { toast('도착일이 출발일보다 빨라요!'); return false; }
+            if (start && end && daysBetween(parseDate(start), parseDate(end)) + 1 > MAX_DAYS) {
+                toast(`여행 기간은 최대 ${MAX_DAYS}일까지 정할 수 있어요.`);
+                return false;
+            }
             return true;
         }
 
@@ -1107,11 +1164,14 @@
             kind: 'basic',
             map: null,
             async load() {
-                const css = document.createElement('link');
-                css.rel = 'stylesheet';
-                css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
-                document.head.appendChild(css);
-                await loadScript('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js');
+                if (!document.getElementById('leafletCss')) {
+                    const css = document.createElement('link');
+                    css.id = 'leafletCss';
+                    css.rel = 'stylesheet';
+                    css.href = 'https://unpkg.com/leaflet@1.9.4/dist/leaflet.css';
+                    document.head.appendChild(css);
+                }
+                if (!window.L) await loadScript('https://unpkg.com/leaflet@1.9.4/dist/leaflet.js');
             },
             create(el) {
                 this.map = L.map(el).setView([KOREA_CENTER.lat, KOREA_CENTER.lng], 7);
@@ -1192,24 +1252,47 @@
 
         let mapView = null;
         let failedMaps = [];
+        let mapLoading = null;
 
-        // 카카오맵 키가 있고 잘 열리면 카카오맵, 아니면 기본 지도 사용
-        const mapReady = (async () => {
-            const key = getMapKey('kakao');
-            if (getMapPref() === 'kakao' && key) {
-                try {
-                    await KakaoMapView.load(key);
-                    mapView = KakaoMapView;
-                    return;
-                } catch (e) {
-                    failedMaps.push('kakao');
-                }
+        // 카카오맵 키가 있고 잘 열리면 카카오맵, 아니면 기본 지도 사용.
+        // 인터넷이 끊겨 둘 다 실패해도 멈추지 않고, 다음에 부를 때 다시 시도함
+        function loadMap() {
+            if (mapView) return Promise.resolve(mapView);
+            if (!mapLoading) {
+                mapLoading = (async () => {
+                    failedMaps = [];
+                    const key = getMapKey('kakao');
+                    // 카카오 SDK는 받았는데 키/도메인 문제로 멈춘 경우엔 다시 해도 같으니 바로 기본 지도로
+                    const kakaoStuck = !!(window.kakao && window.kakao.maps && !KakaoMapView.places);
+                    if (getMapPref() === 'kakao' && key) {
+                        if (kakaoStuck) {
+                            failedMaps.push('kakao');
+                        } else {
+                            try {
+                                await KakaoMapView.load(key);
+                                mapView = KakaoMapView;
+                                return mapView;
+                            } catch (e) {
+                                failedMaps.push('kakao');
+                            }
+                        }
+                    }
+                    try {
+                        await BasicMapView.load();
+                    } catch (e) {
+                        failedMaps.push('basic');
+                        throw e;
+                    }
+                    mapView = BasicMapView;
+                    return mapView;
+                })().finally(() => { mapLoading = null; });
             }
-            await BasicMapView.load();
-            mapView = BasicMapView;
-        })();
+            return mapLoading;
+        }
+        loadMap().catch(() => {});
 
         function mapStatusText() {
+            if (!mapView) return '⚠️ 지도를 불러오지 못했어요. 인터넷 연결을 확인해 주세요.\n연결되면 자동으로 다시 불러와요.';
             let text = `✅ 사용 중인 지도: ${MAP_NAMES[mapView.kind]}`;
             if (failedMaps.length) {
                 text += `\n⚠️ 불러오기 실패: ${failedMaps.map(k => MAP_NAMES[k]).join(', ')}\n키와 등록한 도메인 주소를 확인해 주세요.`;
@@ -1282,7 +1365,7 @@
                 card.className = 'trip-card';
                 card.innerHTML = `
                     <div style="min-width:0">
-                        <h3>${escapeHtml(trip.title)}${badge ? ` <span class="badge ${badge.cls}">${badge.text}</span>` : ''}</h3>
+                        <h3>${escapeHtml(trip.title)}${badge ? ` <span class="badge ${badge.cls}">${badge.text}</span>` : ''}${trip.shareCode ? ' <span class="badge share">👨‍👩‍👧 같이</span>' : ''}</h3>
                         <p>${periodText(trip)}</p>
                         <p>📍 장소 ${trip.locations.length} · 📅 일정 ${trip.schedules.length} · 💰 ${won(totalSpent(trip))}</p>
                     </div>
@@ -1320,9 +1403,12 @@
         }
 
         function deleteTrip(key) {
-            if (confirm(`'${tripsData[key].title}' 여행을 삭제할까요?\n삭제하면 되돌릴 수 없어요.`)) {
+            const trip = tripsData[key];
+            const note = trip.shareCode ? '\n(이 기기에서만 지워지고, 가족 쪽 여행은 그대로 남아요)' : '\n삭제하면 되돌릴 수 없어요.';
+            if (confirm(`'${trip.title}' 여행을 삭제할까요?${note}`)) {
                 delete tripsData[key];
                 saveTrips();
+                Sync.refreshSubscriptions();
                 renderTripList();
             }
         }
@@ -1364,7 +1450,20 @@
             updateBudgetUI();
             renderChecklist();
 
-            await mapReady;
+            await showMapForTrip(key);
+        }
+
+        // 지도를 불러와서 현재 여행의 장소를 그림 (실패하면 안내만 하고, 인터넷이 돌아오면 다시 시도)
+        async function showMapForTrip(key) {
+            try {
+                await loadMap();
+            } catch (e) {
+                if (currentTripKey === key) {
+                    $('mapNote').innerText = '⚠️ 지도를 불러오지 못했어요. 인터넷이 연결되면 자동으로 다시 불러와요.';
+                    $('mapNote').classList.remove('hidden');
+                }
+                return;
+            }
             if (currentTripKey !== key) return;
             if (!mapView.map) mapView.create($('map'));
             updateMapNote();
@@ -1422,11 +1521,14 @@
             button.disabled = true;
             button.innerText = '검색 중';
             try {
-                await mapReady;
+                await loadMap();
+                if (currentTripKey && !mapView.map) showMapForTrip(currentTripKey);
                 const results = await mapView.search(query);
                 showResults(query, results);
             } catch (e) {
-                toast('검색 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.');
+                toast(navigator.onLine === false
+                    ? '인터넷이 끊겨 있어요. 연결된 뒤 다시 검색해 주세요.'
+                    : '검색 중 문제가 생겼어요. 잠시 후 다시 시도해 주세요.');
             } finally {
                 button.disabled = false;
                 button.innerText = '검색';
@@ -1798,7 +1900,7 @@
             const [removed] = cur().schedules.splice(idx, 1);
             saveTrips();
             updateScheduleUI();
-            undoToast('일정을 지웠어요.', trip => trip.schedules.splice(idx, 0, removed));
+            undoToast('일정을 지웠어요.', trip => { trip.schedules.push(removed); sortSchedules(trip.schedules); });
         }
 
         function updateScheduleUI() {
@@ -1926,7 +2028,7 @@
 
         function updateBudgetUI() {
             const trip = cur();
-            $('budgetInput').value = trip.budget;
+            if (document.activeElement !== $('budgetInput')) $('budgetInput').value = trip.budget;
 
             const list = $('expenseList');
             list.innerHTML = '';
@@ -2185,7 +2287,9 @@
             $('editModal').classList.add('hidden');
             $('editBody').innerHTML = '';
             editSave = null;
+            Sync.applyDeferred();   // 고치는 동안 가족이 바꾼 내용이 있으면 이제 반영
         }
+        const editing = () => !$('editModal').classList.contains('hidden');
 
         // ---------- 요약 공유 ----------
         function buildSummary() {
@@ -2258,6 +2362,7 @@
         }
 
         function openShare() {
+            renderFamilyShare();
             $('shareModal').classList.remove('hidden');
         }
 
@@ -2267,7 +2372,8 @@
 
         // 여행 데이터를 링크 주소(#trip=...)에 담아서 보내기
         function encodeTrip(trip) {
-            const bytes = new TextEncoder().encode(JSON.stringify(trip));
+            const { shareCode, ...copy } = trip;   // 복사본에는 초대 코드를 넣지 않음
+            const bytes = new TextEncoder().encode(JSON.stringify(copy));
             let binary = '';
             bytes.forEach(b => { binary += String.fromCharCode(b); });
             return btoa(binary).replace(/\+/g, '-').replace(/\//g, '_').replace(/=+$/, '');
@@ -2279,26 +2385,38 @@
             return JSON.parse(new TextDecoder().decode(bytes));
         }
 
-        async function shareTripLink() {
-            const url = location.origin + location.pathname + '#trip=' + encodeTrip(cur());
+        // 휴대폰 공유창 → 안 되면 복사 → 그것도 안 되면 직접 복사하게 보여줌
+        async function shareLink(title, text, url) {
             if (navigator.share) {
                 try {
-                    await navigator.share({ title: cur().title, text: `✈️ '${cur().title}' 여행 계획이에요. 눌러서 열어보세요!`, url });
+                    await navigator.share({ title, text, url });
                     return;
                 } catch (e) {
                     if (e.name === 'AbortError') return;
                 }
             }
             try {
-                await navigator.clipboard.writeText(url);
+                await navigator.clipboard.writeText(`${text}\n${url}`);
                 toast('링크를 복사했어요! 카톡에 붙여넣기 하세요.');
             } catch (e) {
                 prompt('아래 링크를 복사해서 보내세요', url);
             }
         }
 
+        function shareTripLink() {
+            const url = location.origin + location.pathname + '#trip=' + encodeTrip(cur());
+            shareLink(cur().title, `✈️ '${cur().title}' 여행 계획이에요. 눌러서 열어보세요!`, url);
+        }
+
         // 공유 링크로 들어왔으면 여행을 내 목록에 추가
         function importFromLink() {
+            const join = location.hash.match(/^#join=([A-Za-z0-9-]+)$/);
+            if (join) {
+                history.replaceState(null, '', location.pathname + location.search);
+                if (!Sync.enabled) { toast('이 앱에는 아직 같이 고치기 설정이 안 되어 있어요.'); return; }
+                Sync.join(join[1]);
+                return;
+            }
             const match = location.hash.match(/^#trip=([A-Za-z0-9_-]+)$/);
             if (!match) return;
             history.replaceState(null, '', location.pathname + location.search);
@@ -2361,9 +2479,14 @@
             if (!confirm(msg)) return;
             entries.forEach(([key, t], i) => {
                 const safeKey = /^trip_[A-Za-z0-9_-]{1,40}$/.test(key) ? key : `trip_${Date.now()}_${i}`;
-                tripsData[safeKey] = normalizeTrip(t);
+                const trip = normalizeTrip(t);
+                // 같은 초대 코드의 여행이 이미 다른 이름으로 있으면 복원본은 혼자 쓰는 여행으로
+                const other = trip.shareCode && Sync.keyForCode(trip.shareCode);
+                if (other && other !== safeKey) trip.shareCode = '';
+                tripsData[safeKey] = trip;
             });
             saveTrips();
+            Sync.refreshSubscriptions();
             renderTripList();
             toast(`여행 ${entries.length}개를 불러왔어요!`);
         }
@@ -2375,7 +2498,7 @@
             pickMap(getMapPref());
             $('mapStatus').innerText = '지도 불러오는 중...';
             $('settingsModal').classList.remove('hidden');
-            await mapReady;
+            try { await loadMap(); } catch (e) {}
             $('mapStatus').innerText = mapStatusText();
         }
 
@@ -2398,12 +2521,345 @@
             }
             try {
                 localStorage.setItem(MAP_PREF_STORAGE, pickedMap);
-                if (kakaoKey) localStorage.setItem(KAKAO_KEY_STORAGE, kakaoKey);
+                // 코드에 들어 있는 기본 키와 같으면 따로 저장하지 않음 (나중에 코드의 키를 바꾸면 바로 적용되도록)
+                if (kakaoKey && kakaoKey !== KAKAO_JS_KEY) localStorage.setItem(KAKAO_KEY_STORAGE, kakaoKey);
                 else localStorage.removeItem(KAKAO_KEY_STORAGE);
             } catch (e) {}
             // 지도 SDK는 한 번만 불러올 수 있어서 새로고침으로 적용
             location.reload();
         }
+
+        // ---------- 👨‍👩‍👧 가족과 같이 고치기 (Firebase Firestore) ----------
+        // 여행 하나 = Firestore 문서 하나 (sharedTrips/초대코드).
+        // 항목(장소·일정·지출·준비물 등)별로 바뀐 것만 올리고 받아서, 두 사람이 서로 다른 항목을 동시에 고쳐도 둘 다 남음.
+        // 이 기기 저장(localStorage)은 그대로 두어서, 인터넷이 끊겨도 쓰다가 연결되면 맞춰짐.
+        const Sync = {
+            enabled: !!FIREBASE_CONFIG,
+            fb: null,
+            loading: null,
+            subs: new Map(),      // 초대코드 → 구독 해제 함수
+            ready: new Set(),     // 첫 내용을 받아서 맞춘 초대코드
+            base: {},             // 초대코드 → { 항목: 마지막으로 서버와 같았던 내용(JSON) }
+            deferred: new Map(),  // 수정 창을 여는 동안 미뤄둔 서버 내용
+            pushTimer: null,
+            state: '',
+
+            init() {
+                try { this.base = JSON.parse(localStorage.getItem(SYNC_BASE_STORAGE)) || {}; } catch (e) { this.base = {}; }
+                if (!this.enabled) return;
+                $('joinSection').classList.remove('hidden');
+                this.refreshSubscriptions();
+            },
+
+            saveBase() {
+                try { localStorage.setItem(SYNC_BASE_STORAGE, JSON.stringify(this.base)); } catch (e) {}
+            },
+
+            async load() {
+                if (!this.enabled) throw new Error('not configured');
+                if (this.fb) return this.fb;
+                if (!this.loading) {
+                    this.loading = (async () => {
+                        const appMod = await import(`${FIREBASE_SDK}/firebase-app.js`);
+                        const fs = await import(`${FIREBASE_SDK}/firebase-firestore.js`);
+                        const app = appMod.initializeApp(FIREBASE_CONFIG);
+                        this.fb = { ...fs, db: fs.getFirestore(app) };
+                        return this.fb;
+                    })().finally(() => { this.loading = null; });
+                }
+                return this.loading;
+            },
+
+            ref(code) {
+                return this.fb.doc(this.fb.db, 'sharedTrips', code);
+            },
+
+            keyForCode(code) {
+                return Object.keys(tripsData).find(k => tripsData[k].shareCode === code) || null;
+            },
+
+            fieldsOf(trip) {
+                const out = {};
+                SYNC_FIELDS.forEach(f => { out[f] = JSON.stringify(trip[f]); });
+                return out;
+            },
+
+            setState(state) {
+                this.state = state;
+                const el = $('syncStatus');
+                if (el) el.innerText = this.statusText();
+            },
+
+            statusText() {
+                if (navigator.onLine === false) return '📴 인터넷이 끊겨 있어요. 이 기기에 저장해 두었다가 연결되면 맞춰요.';
+                if (this.state === 'error') return '⚠️ 가족과 맞추는 중 문제가 생겼어요. 잠시 후 다시 시도해요.';
+                if (this.state === 'ok') return '✅ 가족과 맞춰져 있어요.';
+                return '⏳ 가족과 맞추는 중...';
+            },
+
+            // 지금 있는 여행들의 초대코드에 맞게 구독을 켜고 끔
+            refreshSubscriptions() {
+                if (!this.enabled) return;
+                const codes = new Set(Object.values(tripsData).map(t => t.shareCode).filter(Boolean));
+                this.subs.forEach((unsub, code) => {
+                    if (!codes.has(code)) { unsub(); this.subs.delete(code); this.ready.delete(code); }
+                });
+                codes.forEach(code => this.subscribe(code));
+            },
+
+            async subscribe(code) {
+                if (this.subs.has(code)) return;
+                this.subs.set(code, () => {});   // 중복 구독 방지용 자리
+                try {
+                    await this.load();
+                } catch (e) {
+                    this.subs.delete(code);
+                    this.setState('error');
+                    return;
+                }
+                if (!this.subs.has(code)) return;   // 기다리는 사이 그만둔 경우
+                const unsub = this.fb.onSnapshot(this.ref(code),
+                    snap => this.onRemote(code, snap),
+                    () => { this.subs.delete(code); this.ready.delete(code); this.setState('error'); });
+                this.subs.set(code, unsub);
+            },
+
+            // 서버에서 내용이 왔을 때: 항목마다 '이 기기에서 안 바꾼 항목'만 서버 내용으로 바꿈
+            onRemote(code, snap) {
+                if (snap.metadata.hasPendingWrites) return;   // 방금 내가 올린 게 아직 서버에 안 닿은 상태
+                const key = this.keyForCode(code);
+                if (!key || !snap.exists()) return;
+                if (key === currentTripKey && editing()) {   // 고치는 중이면 창을 닫을 때 반영
+                    this.deferred.set(code, snap);
+                    return;
+                }
+                this.apply(code, key, snap.data());
+            },
+
+            apply(code, key, data) {
+                const local = tripsData[key];
+                const remote = normalizeTrip(data);
+                const R = this.fieldsOf(remote), L = this.fieldsOf(local), B = this.base[code] || {};
+                const newBase = { ...B };
+                let changed = false;
+                SYNC_FIELDS.forEach(f => {
+                    if (R[f] === L[f]) { newBase[f] = R[f]; return; }
+                    if (B[f] === undefined || L[f] === B[f]) {   // 이 기기에선 안 바꿈 → 가족이 바꾼 내용 받기
+                        local[f] = remote[f];
+                        newBase[f] = R[f];
+                        changed = true;
+                    }
+                    // 이 기기에서도 바꾼 항목은 이 기기 내용을 남겨서 곧 올림
+                });
+                this.base[code] = newBase;
+                this.saveBase();
+                this.ready.add(code);
+                this.setState('ok');
+                if (changed) {
+                    saveTrips();
+                    if (currentTripKey === key) refreshTrip();
+                    else if (!currentTripKey) renderTripList();
+                }
+                this.schedulePush();
+            },
+
+            applyDeferred() {
+                const items = [...this.deferred];
+                this.deferred.clear();
+                items.forEach(([code, snap]) => {
+                    const key = this.keyForCode(code);
+                    if (key && snap.exists()) this.apply(code, key, snap.data());
+                });
+            },
+
+            schedulePush() {
+                if (!this.enabled) return;
+                clearTimeout(this.pushTimer);
+                this.pushTimer = setTimeout(() => this.pushAll(), 600);
+            },
+
+            // 이 기기에서 바뀐 항목만 골라서 서버에 올림
+            pushAll() {
+                if (!this.fb) return;
+                Object.values(tripsData).forEach(trip => {
+                    const code = trip.shareCode;
+                    if (!code || !this.ready.has(code)) return;
+                    const L = this.fieldsOf(trip), B = this.base[code] || {};
+                    const changed = SYNC_FIELDS.filter(f => L[f] !== B[f]);
+                    if (!changed.length) return;
+                    const payload = { savedAt: this.fb.serverTimestamp(), v: 1 };
+                    changed.forEach(f => { payload[f] = JSON.parse(L[f]); });
+                    this.fb.setDoc(this.ref(code), payload, { merge: true })
+                        .then(() => {
+                            const base = this.base[code];
+                            if (!base) return;
+                            changed.forEach(f => { base[f] = L[f]; });
+                            this.saveBase();
+                            this.setState('ok');
+                        })
+                        .catch(e => {
+                            this.setState('error');
+                            if (e && e.code === 'permission-denied') toast('⚠️ 가족과 맞추지 못했어요. Firebase 규칙 설정을 확인해 주세요.');
+                        });
+                });
+            },
+
+            newCode() {
+                const bytes = crypto.getRandomValues(new Uint8Array(8));
+                return Array.from(bytes, b => CODE_CHARS[b % CODE_CHARS.length]).join('');
+            },
+
+            // 지금 여행을 온라인에 올리고 초대 코드 만들기
+            async startSharing() {
+                const key = currentTripKey;
+                const trip = tripsData[key];
+                if (!trip || trip.shareCode) return;
+                try {
+                    await this.load();
+                    let code = null;
+                    for (let i = 0; i < 5 && !code; i++) {
+                        const c = this.newCode();
+                        if (!(await this.fb.getDoc(this.ref(c))).exists()) code = c;
+                    }
+                    if (!code) throw new Error('no code');
+                    const payload = { savedAt: this.fb.serverTimestamp(), v: 1 };
+                    SYNC_FIELDS.forEach(f => { payload[f] = trip[f]; });
+                    await this.fb.setDoc(this.ref(code), payload);
+                    if (!tripsData[key]) return;
+                    trip.shareCode = code;
+                    this.base[code] = this.fieldsOf(trip);
+                    this.saveBase();
+                    saveTrips();
+                    this.subscribe(code);
+                    renderFamilyShare();
+                    toast('초대 코드를 만들었어요! 가족에게 보내 주세요.');
+                } catch (e) {
+                    toast(navigator.onLine === false ? '인터넷이 연결돼 있어야 시작할 수 있어요.' : '시작하지 못했어요. Firebase 설정을 확인해 주세요.');
+                    renderFamilyShare();
+                }
+            },
+
+            // 초대 코드로 가족 여행 받아오기
+            async join(raw) {
+                const code = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
+                if (!CODE_RE.test(code)) { toast('초대 코드 8자리를 확인해 주세요.'); return false; }
+                const existing = this.keyForCode(code);
+                if (existing) { openTrip(existing); toast('이미 들어와 있는 여행이에요.'); return true; }
+                try {
+                    await this.load();
+                    const snap = await this.fb.getDoc(this.ref(code));
+                    if (!snap.exists()) { toast('그런 초대 코드가 없어요. 다시 확인해 주세요.'); return false; }
+                    if (this.keyForCode(code)) return true;
+                    const trip = normalizeTrip(snap.data());
+                    trip.shareCode = code;
+                    const key = 'trip_' + Date.now();
+                    tripsData[key] = trip;
+                    this.base[code] = this.fieldsOf(trip);
+                    this.saveBase();
+                    saveTrips();
+                    this.subscribe(code);
+                    openTrip(key);
+                    toast(`'${trip.title}' 여행에 들어왔어요! 이제 가족과 같이 고칠 수 있어요.`);
+                    return true;
+                } catch (e) {
+                    toast(navigator.onLine === false ? '인터넷이 연결돼 있어야 들어갈 수 있어요.' : '들어가지 못했어요. 잠시 후 다시 시도해 주세요.');
+                    return false;
+                }
+            },
+
+            // 이 기기에서만 같이 고치기 그만두기 (여행은 이 기기에 혼자 쓰는 여행으로 남음)
+            stopSharing() {
+                const trip = cur();
+                if (!trip || !trip.shareCode) return;
+                if (!confirm('이 기기에서 같이 고치기를 그만둘까요?\n여행은 이 기기에 그대로 남고, 가족 쪽 여행도 그대로예요.')) return;
+                const code = trip.shareCode;
+                trip.shareCode = '';
+                delete this.base[code];
+                this.saveBase();
+                saveTrips();
+                this.refreshSubscriptions();
+                renderFamilyShare();
+            },
+
+            inviteUrl(code) {
+                return location.origin + location.pathname + '#join=' + code;
+            }
+        };
+
+        function renderFamilyShare() {
+            const box = $('familyShare');
+            const trip = cur();
+            if (!trip) return;
+            if (!Sync.enabled) {
+                box.innerHTML = `
+                    <h4>👨‍👩‍👧 가족과 같이 고치기</h4>
+                    <p>가족이 같은 여행을 함께 보고 고치려면 먼저 Firebase 설정이 필요해요. (README.md 참고)</p>`;
+                return;
+            }
+            if (!trip.shareCode) {
+                box.innerHTML = `
+                    <h4>👨‍👩‍👧 가족과 같이 고치기</h4>
+                    <p>초대 코드를 만들어 보내면, 가족이 고친 내용이 서로의 휴대폰에 바로 보여요.</p>
+                    <button class="btn block" style="margin:0" id="startShareBtn">초대 코드 만들기</button>`;
+                $('startShareBtn').onclick = e => {
+                    e.target.disabled = true;
+                    e.target.innerText = '만드는 중...';
+                    Sync.startSharing();
+                };
+                return;
+            }
+            box.innerHTML = `
+                <h4>👨‍👩‍👧 가족과 같이 고치는 중</h4>
+                <p>가족에게 아래 코드나 초대 링크를 보내 주세요. 코드를 아는 사람은 누구나 이 여행을 보고 고칠 수 있어요.</p>
+                <div class="share-code">${escapeHtml(trip.shareCode)}</div>
+                <button class="btn block" style="margin-bottom:6px" id="inviteBtn">📨 초대 링크 보내기</button>
+                <button class="btn block ghost" style="margin-bottom:4px" id="stopShareBtn">이 기기에서 같이 고치기 그만두기</button>
+                <div class="sync-status" id="syncStatus"></div>`;
+            $('syncStatus').innerText = Sync.statusText();
+            $('inviteBtn').onclick = () => shareLink(trip.title,
+                `👨‍👩‍👧 '${trip.title}' 여행을 같이 고쳐요! 링크를 누르거나 앱에서 초대 코드 ${trip.shareCode}를 넣어 주세요.`,
+                Sync.inviteUrl(trip.shareCode));
+            $('stopShareBtn').onclick = () => Sync.stopSharing();
+        }
+
+        async function joinFromInput() {
+            const input = $('joinCode');
+            if (!input.value.trim()) { toast('초대 코드를 입력해주세요!'); input.focus(); return; }
+            if (await Sync.join(input.value)) input.value = '';
+        }
+
+        // 다른 탭이나 홈 화면 앱에서 저장하면 이 화면도 최신 내용으로 (덮어쓰기 방지)
+        window.addEventListener('storage', e => {
+            if (e.key === SYNC_BASE_STORAGE) {
+                try { Sync.base = JSON.parse(e.newValue) || {}; } catch (err) {}
+                return;
+            }
+            if (e.key !== STORAGE_KEY && e.key !== null) return;
+            tripsData = loadTrips();
+            if (currentTripKey && !tripsData[currentTripKey]) {
+                closeEdit();
+                closeShare();
+                goHome();
+                toast('다른 창에서 이 여행이 지워졌어요.');
+            } else if (currentTripKey) {
+                if (editing()) closeEdit();
+                refreshTrip();
+            } else {
+                renderTripList();
+            }
+            Sync.refreshSubscriptions();
+        });
+
+        // 인터넷이 다시 연결되면 지도와 가족 맞추기를 다시 시도
+        window.addEventListener('online', () => {
+            if (currentTripKey && !(mapView && mapView.map)) showMapForTrip(currentTripKey);
+            if (Sync.enabled) {
+                Sync.refreshSubscriptions();
+                Sync.schedulePush();
+                Sync.setState(Sync.state);
+            }
+        });
+        window.addEventListener('offline', () => Sync.setState(Sync.state));
 
         // ---------- 시작 ----------
         $('expCategory').innerHTML = categoryOptions();
@@ -2424,8 +2880,12 @@
         });
         $('schDay').addEventListener('change', e => { lastScheduleDay = parseInt(e.target.value) || 1; });
 
+        Sync.init();
         renderTripList();
         importFromLink();
+
+        // 브라우저가 저장 공간이 부족할 때 이 앱의 여행 데이터를 함부로 지우지 않도록 요청
+        if (navigator.storage && navigator.storage.persist) navigator.storage.persist().catch(() => {});
 
         // 홈 화면에 추가했을 때 인터넷이 잠깐 끊겨도 열리도록 (항상 최신 버전을 먼저 받아옴)
         if ('serviceWorker' in navigator && location.protocol === 'https:') {
