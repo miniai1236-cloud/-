@@ -1,13 +1,14 @@
 rules_version = '2';
 // 여행 플래너용 Firestore 규칙
-// - 초대 코드(8자리)를 아는 사람만 그 여행 하나를 읽고 고칠 수 있어요.
+// - 초대 코드(16자리, 짐작으로 맞힐 수 없는 길이)를 아는 사람만 그 여행 하나를 읽고 고칠 수 있어요.
+// - 처음부터 잠근 규칙이에요. '테스트 모드'처럼 누구나 읽고 쓰는 규칙은 쓰지 마세요.
 // - 여행 목록을 통째로 훑어보거나 지우는 건 막아요.
 // - 여행 계획에 쓰는 항목만, 정해진 크기 안에서만 저장돼요.
 service cloud.firestore {
   match /databases/{database}/documents {
     match /sharedTrips/{code} {
       function validCode() {
-        return code.matches('^[A-HJ-NP-Z2-9]{8}$');
+        return code.matches('^[A-HJ-NP-Z2-9]{16}$');
       }
       function validTrip() {
         let d = request.resource.data;

@@ -187,7 +187,7 @@
         .family-share { border: 1px solid var(--green-line); background: var(--green-soft); border-radius: 12px; padding: 12px; margin-bottom: 12px; }
         .family-share h4 { margin: 0 0 6px; font-size: 15px; font-weight: normal; color: var(--ink); }
         .family-share p { margin: 0 0 8px; font-size: 12px; color: var(--sub); }
-        .share-code { font-size: 26px; letter-spacing: 4px; text-align: center; color: var(--ink); background: #fff; border: 1px dashed var(--green); border-radius: 10px; padding: 8px; margin: 4px 0 10px; user-select: all; }
+        .share-code { font-size: 19px; letter-spacing: 1px; text-align: center; color: var(--ink); background: #fff; border: 1px dashed var(--green); border-radius: 10px; padding: 8px; margin: 4px 0 10px; user-select: all; }
         .sync-status { font-size: 12px; color: var(--sub); text-align: center; margin-top: 2px; }
 
         /* 지도 */
@@ -589,7 +589,7 @@
                     <h3 class="title">👨‍👩‍👧 가족 여행에 들어가기</h3>
                     <div class="box">
                         <div class="row">
-                            <input type="text" id="joinCode" class="input" maxlength="12" autocapitalize="characters" autocomplete="off" placeholder="가족에게 받은 초대 코드 8자리">
+                            <input type="text" id="joinCode" class="input" maxlength="24" autocapitalize="characters" autocomplete="off" placeholder="가족에게 받은 초대 코드 16자리">
                             <button class="btn" onclick="joinFromInput()">들어가기</button>
                         </div>
                         <div class="label" style="margin:6px 0 0">코드로 들어가면 가족과 같은 여행을 함께 보고 고칠 수 있어요.</div>
@@ -830,7 +830,8 @@
         const MAP_PREF_STORAGE = 'travelPlanner.mapProvider';
         const SYNC_BASE_STORAGE = 'travelPlanner.syncBase';
         const CODE_CHARS = 'ABCDEFGHJKLMNPQRSTUVWXYZ23456789';   // 헷갈리는 0/O, 1/I 뺌
-        const CODE_RE = /^[A-HJ-NP-Z2-9]{8}$/;
+        const CODE_LEN = 16;   // 초대 코드 16자리 (경우의 수 약 10^24가지라 짐작으로 맞힐 수 없음)
+        const CODE_RE = /^[A-HJ-NP-Z2-9]{16}$/;
         const SYNC_FIELDS = ['title', 'startDate', 'endDate', 'locations', 'schedules', 'budget', 'expenses', 'people', 'members', 'checklist'];
         const DEFAULT_DAYS = 5;
         const MAX_DAYS = 30;
@@ -2705,7 +2706,7 @@
             },
 
             newCode() {
-                const bytes = crypto.getRandomValues(new Uint8Array(8));
+                const bytes = crypto.getRandomValues(new Uint8Array(CODE_LEN));   // 브라우저의 안전한 난수 사용
                 return Array.from(bytes, b => CODE_CHARS[b % CODE_CHARS.length]).join('');
             },
 
@@ -2742,7 +2743,7 @@
             // 초대 코드로 가족 여행 받아오기
             async join(raw) {
                 const code = String(raw || '').toUpperCase().replace(/[^A-Z0-9]/g, '');
-                if (!CODE_RE.test(code)) { toast('초대 코드 8자리를 확인해 주세요.'); return false; }
+                if (!CODE_RE.test(code)) { toast(`초대 코드 ${CODE_LEN}자리를 확인해 주세요.`); return false; }
                 const existing = this.keyForCode(code);
                 if (existing) { openTrip(existing); toast('이미 들어와 있는 여행이에요.'); return true; }
                 try {
@@ -2811,16 +2812,19 @@
             box.innerHTML = `
                 <h4>👨‍👩‍👧 가족과 같이 고치는 중</h4>
                 <p>가족에게 아래 코드나 초대 링크를 보내 주세요. 코드를 아는 사람은 누구나 이 여행을 보고 고칠 수 있어요.</p>
-                <div class="share-code">${escapeHtml(trip.shareCode)}</div>
+                <div class="share-code">${escapeHtml(formatCode(trip.shareCode))}</div>
                 <button class="btn block" style="margin-bottom:6px" id="inviteBtn">📨 초대 링크 보내기</button>
                 <button class="btn block ghost" style="margin-bottom:4px" id="stopShareBtn">이 기기에서 같이 고치기 그만두기</button>
                 <div class="sync-status" id="syncStatus"></div>`;
             $('syncStatus').innerText = Sync.statusText();
             $('inviteBtn').onclick = () => shareLink(trip.title,
-                `👨‍👩‍👧 '${trip.title}' 여행을 같이 고쳐요! 링크를 누르거나 앱에서 초대 코드 ${trip.shareCode}를 넣어 주세요.`,
+                `👨‍👩‍👧 '${trip.title}' 여행을 같이 고쳐요! 링크를 누르거나 앱에서 초대 코드 ${formatCode(trip.shareCode)}를 넣어 주세요.`,
                 Sync.inviteUrl(trip.shareCode));
             $('stopShareBtn').onclick = () => Sync.stopSharing();
         }
+
+        // 읽기 쉽게 4자리씩 끊어 보여줌 (입력할 땐 - 와 띄어쓰기는 무시)
+        const formatCode = code => code.match(/.{1,4}/g).join('-');
 
         async function joinFromInput() {
             const input = $('joinCode');
