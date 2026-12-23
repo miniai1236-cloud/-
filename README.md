@@ -61,4 +61,3 @@
 - `sw.js`: 인터넷이 끊겨도 앱이 열리게 해 주는 파일
 - `manifest.json`, 아이콘: 홈 화면 앱 설정
 - `firestore.rules`: 가족과 같이 고치기용 Firebase 보안 규칙
-- `neon/`: 예전 디자인 시안 (본 앱과 따로 동작)
