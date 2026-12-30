@@ -833,6 +833,7 @@
         const CODE_LEN = 16;   // 초대 코드 16자리 (경우의 수 약 10^24가지라 짐작으로 맞힐 수 없음)
         const CODE_RE = /^[A-HJ-NP-Z2-9]{16}$/;
         const SYNC_FIELDS = ['title', 'startDate', 'endDate', 'locations', 'schedules', 'budget', 'expenses', 'people', 'members', 'checklist'];
+        const LIST_FIELDS = ['locations', 'schedules', 'expenses', 'checklist'];   // 항목 하나하나 따로 맞추는 칸
         const DEFAULT_DAYS = 5;
         const MAX_DAYS = 30;
         const KOREA_CENTER = { lat: 36.5, lng: 127.8 };
@@ -869,6 +870,35 @@
             return data;
         }
 
+        // ---------- 항목 번호(id) ----------
+        // 장소·일정·지출·준비물 하나하나에 번호를 붙여서, 가족과 맞출 때 항목 단위로 비교해요.
+        function newId() {
+            const bytes = crypto.getRandomValues(new Uint8Array(10));
+            return 'i' + Array.from(bytes, b => CODE_CHARS[b % CODE_CHARS.length]).join('');
+        }
+        function hashText(str) {
+            let h = 2166136261;
+            for (let i = 0; i < str.length; i++) { h ^= str.charCodeAt(i); h = Math.imul(h, 16777619); }
+            return (h >>> 0).toString(36);
+        }
+        // 번호가 없는 예전 항목은 내용으로 번호를 만들어서, 어느 기기에서 열어도 같은 번호가 나오게 함
+        function withIds(items) {
+            const seen = new Set(), dup = new Map();
+            return items.map(item => {
+                let id = typeof item.id === 'string' && /^[A-Za-z0-9_-]{1,32}$/.test(item.id) ? item.id : '';
+                if (!id) {
+                    const { id: _drop, ...rest } = item;
+                    const base = 'h' + hashText(JSON.stringify(rest));
+                    const n = dup.get(base) || 0;
+                    dup.set(base, n + 1);
+                    id = n ? `${base}-${n}` : base;
+                }
+                while (seen.has(id)) id += 'x';
+                seen.add(id);
+                return item.id === id ? item : { ...item, id };
+            });
+        }
+
         // 저장된 데이터나 공유 링크로 받은 데이터를 안전한 형태로 정리
         function normalizeTrip(t) {
             t = t && typeof t === 'object' ? t : {};
@@ -885,9 +915,10 @@
                 title: text(t.title, 100) || '이름 없는 여행',
                 startDate,
                 endDate: startDate ? (date(t.endDate) || startDate) : '',
-                locations: list(t.locations)
+                locations: withIds(list(t.locations)
                     .filter(l => Number.isFinite(+l.lat) && Number.isFinite(+l.lng))
                     .map(l => ({
+                        id: l.id,
                         lat: +l.lat,
                         lng: +l.lng,
                         title: text(l.title, 100) || '장소',
@@ -895,26 +926,28 @@
                         url: safeUrl(l.url),
                         day: day(l.day, 0),          // 0 = 일차 미정
                         memo: text(l.memo, 500)
-                    })),
-                schedules: list(t.schedules).map(s => ({
+                    }))),
+                schedules: withIds(list(t.schedules).map(s => ({
+                    id: s.id,
                     day: day(s.day, 1),
                     time: /^\d{1,2}:\d{2}$/.test(s.time) ? s.time : '',
                     desc: text(s.desc)
-                })),
+                }))),
                 budget: Math.max(0, parseInt(t.budget) || 0),
-                expenses: list(t.expenses)
+                expenses: withIds(list(t.expenses)
                     .map(e => ({
+                        id: e.id,
                         category: CATEGORIES.some(c => c[0] === e.category) ? e.category : '기타',
                         name: text(e.name, 100),
                         price: Math.max(0, parseInt(e.price) || 0),
                         payer: text(e.payer, 20)     // '' = 낸 사람 미지정
                     }))
-                    .filter(e => e.price > 0),
+                    .filter(e => e.price > 0)),
                 people: Math.max(1, parseInt(t.people) || 2),
                 members,
-                checklist: list(t.checklist)
-                    .map(c => ({ text: text(c.text, 100).trim(), done: c.done === true }))
-                    .filter(c => c.text),
+                checklist: withIds(list(t.checklist)
+                    .map(c => ({ id: c.id, text: text(c.text, 100).trim(), done: c.done === true }))
+                    .filter(c => c.text)),
                 shareCode: CODE_RE.test(t.shareCode) ? t.shareCode : ''   // 가족과 같이 고치는 여행의 초대 코드
             };
         }
@@ -1576,6 +1609,7 @@
                 return;
             }
             locations.push({
+                id: newId(),
                 lat: place.lat,
                 lng: place.lng,
                 title: place.title,
@@ -1849,7 +1883,7 @@
             }
 
             const schedules = cur().schedules;
-            schedules.push({ day, time, desc });
+            schedules.push({ id: newId(), day, time, desc });
             sortSchedules(schedules);
             lastScheduleDay = day;
             saveTrips();
@@ -1975,7 +2009,7 @@
                 return;
             }
 
-            cur().expenses.push({ category, name, price, payer });
+            cur().expenses.push({ id: newId(), category, name, price, payer });
             lastPayer = payer;
             saveTrips();
             $('expName').value = '';
@@ -2212,7 +2246,7 @@
                 toast('이미 있는 준비물이에요!');
                 return;
             }
-            list.push({ text: value, done: false });
+            list.push({ id: newId(), text: value, done: false });
             saveTrips();
             if (!text) $('checkInput').value = '';
             renderChecklist();
@@ -2473,17 +2507,22 @@
                 toast('백업 파일에 여행이 없어요.');
                 return;
             }
-            const same = entries.filter(([key]) => tripsData[key]).length;
+            const shared = entries.filter(([key]) => tripsData[key] && tripsData[key].shareCode).length;
+            const same = entries.filter(([key]) => tripsData[key] && !tripsData[key].shareCode).length;
             const msg = `백업 파일의 여행 ${entries.length}개를 불러올까요?` +
                 (same ? `\n지금 있는 여행 중 ${same}개는 백업 내용으로 바뀌어요.` : '') +
+                (shared ? `\n가족과 같이 고치는 여행 ${shared}개는 그대로 두고, 백업은 '(백업)'이 붙은 따로 여행으로 들어와요.` : '') +
                 '\n(백업에 없는 여행은 그대로 남아요)';
             if (!confirm(msg)) return;
             entries.forEach(([key, t], i) => {
-                const safeKey = /^trip_[A-Za-z0-9_-]{1,40}$/.test(key) ? key : `trip_${Date.now()}_${i}`;
+                let safeKey = /^trip_[A-Za-z0-9_-]{1,40}$/.test(key) ? key : `trip_${Date.now()}_${i}`;
                 const trip = normalizeTrip(t);
-                // 같은 초대 코드의 여행이 이미 다른 이름으로 있으면 복원본은 혼자 쓰는 여행으로
-                const other = trip.shareCode && Sync.keyForCode(trip.shareCode);
-                if (other && other !== safeKey) trip.shareCode = '';
+                // 백업은 언제나 혼자 쓰는 여행으로 들어옴: 옛 내용이 가족 휴대폰까지 덮어쓰지 않도록
+                trip.shareCode = '';
+                if (tripsData[safeKey] && tripsData[safeKey].shareCode) {
+                    safeKey = `trip_${Date.now()}_${i}`;
+                    trip.title = (trip.title + ' (백업)').slice(0, 100);
+                }
                 tripsData[safeKey] = trip;
             });
             saveTrips();
@@ -2532,7 +2571,8 @@
 
         // ---------- 👨‍👩‍👧 가족과 같이 고치기 (Firebase Firestore) ----------
         // 여행 하나 = Firestore 문서 하나 (sharedTrips/초대코드).
-        // 항목(장소·일정·지출·준비물 등)별로 바뀐 것만 올리고 받아서, 두 사람이 서로 다른 항목을 동시에 고쳐도 둘 다 남음.
+        // 장소·일정·지출·준비물은 하나하나 번호(id)로 비교해서, 두 사람이 비슷한 때 각자 넣거나 지워도 둘 다 반영돼요.
+        // 올릴 때는 서버의 최신 내용을 읽어 합친 뒤 한 번에 저장해서(트랜잭션), 동시에 올려도 한쪽이 사라지지 않아요.
         // 이 기기 저장(localStorage)은 그대로 두어서, 인터넷이 끊겨도 쓰다가 연결되면 맞춰짐.
         const Sync = {
             enabled: !!FIREBASE_CONFIG,
@@ -2543,6 +2583,9 @@
             base: {},             // 초대코드 → { 항목: 마지막으로 서버와 같았던 내용(JSON) }
             deferred: new Map(),  // 수정 창을 여는 동안 미뤄둔 서버 내용
             pushTimer: null,
+            retryTimer: null,
+            pushing: new Set(),   // 지금 올리는 중인 초대코드
+            pushAgain: new Set(), // 올리는 사이 또 바뀐 초대코드
             state: '',
 
             init() {
@@ -2583,6 +2626,57 @@
                 const out = {};
                 SYNC_FIELDS.forEach(f => { out[f] = JSON.stringify(trip[f]); });
                 return out;
+            },
+
+            // 세 갈래 합치기: base = 마지막으로 서버와 같았던 내용, mine = 이 기기, theirs = 서버
+            merge(field, base, mine, theirs) {
+                const J = JSON.stringify;
+                if (J(mine) === J(theirs)) return mine;
+                if (base !== undefined && J(mine) === J(base)) return theirs;   // 이 기기에선 안 바꿈
+                if (base !== undefined && J(theirs) === J(base)) return mine;   // 가족은 안 바꿈
+                if (LIST_FIELDS.includes(field)) {
+                    const merged = this.mergeList(withIds(base || []), withIds(mine), withIds(theirs));
+                    if (field === 'schedules') sortSchedules(merged);
+                    return merged;
+                }
+                if (field === 'members') return this.mergeNames(base || [], mine, theirs);
+                return mine;   // 제목·날짜·예산 같은 한 칸을 둘 다 바꾸면 이 기기 내용(나중에 올린 쪽)
+            },
+
+            // 항목 목록 합치기: 각자 넣은 건 둘 다 남기고, 한쪽이 지운 건 지움.
+            // 같은 항목을 한쪽만 고쳤으면 고친 쪽, 둘 다 고쳤으면 이 기기 쪽.
+            mergeList(base, mine, theirs) {
+                const J = JSON.stringify;
+                const byId = list => new Map(list.map(x => [x.id, x]));
+                const B = byId(base), M = byId(mine), T = byId(theirs);
+                const keep = new Map();
+                new Set([...M.keys(), ...T.keys()]).forEach(id => {
+                    const b = B.get(id), m = M.get(id), t = T.get(id);
+                    if (m && t) keep.set(id, b && J(m) === J(b) ? t : m);
+                    else if (m) { if (!(b && J(m) === J(b))) keep.set(id, m); }   // 가족이 안 고친 채 지웠으면 지움
+                    else { if (!(b && J(t) === J(b))) keep.set(id, t); }          // 이 기기에서 지웠으면 지움
+                });
+                // 순서: 이 기기에서만 순서를 바꿨으면 이 기기 순서, 아니면 서버 순서를 바탕으로
+                const order = list => list.map(x => x.id).filter(id => B.has(id) && M.has(id) && T.has(id));
+                const mineMoved = J(order(mine)) !== J(order(base));
+                const theirsMoved = J(order(theirs)) !== J(order(base));
+                const [first, second] = mineMoved && !theirsMoved ? [mine, theirs] : [theirs, mine];
+                const result = first.map(x => x.id).filter(id => keep.has(id));
+                second.forEach((x, i) => {
+                    if (!keep.has(x.id) || result.includes(x.id)) return;
+                    let at = result.length;   // 바로 뒤 항목 앞에 끼워 넣고, 뒤에 없으면 맨 끝에
+                    for (let j = i + 1; j < second.length; j++) {
+                        const k = result.indexOf(second[j].id);
+                        if (k >= 0) { at = k; break; }
+                    }
+                    result.splice(at, 0, x.id);
+                });
+                return result.map(id => keep.get(id));
+            },
+
+            mergeNames(base, mine, theirs) {
+                const gone = n => base.includes(n) && (!mine.includes(n) || !theirs.includes(n));
+                return [...theirs, ...mine.filter(n => !theirs.includes(n))].filter(n => !gone(n)).slice(0, MAX_MEMBERS);
             },
 
             setState(state) {
@@ -2637,22 +2731,22 @@
                 this.apply(code, key, snap.data());
             },
 
+            parseBase(B, f) {
+                if (B[f] === undefined) return undefined;
+                try { return JSON.parse(B[f]); } catch (e) { return undefined; }
+            },
+
             apply(code, key, data) {
                 const local = tripsData[key];
                 const remote = normalizeTrip(data);
-                const R = this.fieldsOf(remote), L = this.fieldsOf(local), B = this.base[code] || {};
-                const newBase = { ...B };
+                const B = this.base[code] || {};
                 let changed = false;
                 SYNC_FIELDS.forEach(f => {
-                    if (R[f] === L[f]) { newBase[f] = R[f]; return; }
-                    if (B[f] === undefined || L[f] === B[f]) {   // 이 기기에선 안 바꿈 → 가족이 바꾼 내용 받기
-                        local[f] = remote[f];
-                        newBase[f] = R[f];
-                        changed = true;
-                    }
-                    // 이 기기에서도 바꾼 항목은 이 기기 내용을 남겨서 곧 올림
+                    // 가족이 바꾼 건 받고, 이 기기에서 아직 못 올린 건 남겨서 곧 올림
+                    const merged = this.merge(f, this.parseBase(B, f), local[f], remote[f]);
+                    if (JSON.stringify(merged) !== JSON.stringify(local[f])) { local[f] = merged; changed = true; }
                 });
-                this.base[code] = newBase;
+                this.base[code] = this.fieldsOf(remote);
                 this.saveBase();
                 this.ready.add(code);
                 this.setState('ok');
@@ -2679,30 +2773,69 @@
                 this.pushTimer = setTimeout(() => this.pushAll(), 600);
             },
 
-            // 이 기기에서 바뀐 항목만 골라서 서버에 올림
+            // 이 기기에서 바뀐 여행을 서버에 올림
             pushAll() {
                 if (!this.fb) return;
                 Object.values(tripsData).forEach(trip => {
-                    const code = trip.shareCode;
-                    if (!code || !this.ready.has(code)) return;
-                    const L = this.fieldsOf(trip), B = this.base[code] || {};
-                    const changed = SYNC_FIELDS.filter(f => L[f] !== B[f]);
-                    if (!changed.length) return;
-                    const payload = { savedAt: this.fb.serverTimestamp(), v: 1 };
-                    changed.forEach(f => { payload[f] = JSON.parse(L[f]); });
-                    this.fb.setDoc(this.ref(code), payload, { merge: true })
-                        .then(() => {
-                            const base = this.base[code];
-                            if (!base) return;
-                            changed.forEach(f => { base[f] = L[f]; });
-                            this.saveBase();
-                            this.setState('ok');
-                        })
-                        .catch(e => {
-                            this.setState('error');
-                            if (e && e.code === 'permission-denied') toast('⚠️ 가족과 맞추지 못했어요. Firebase 규칙 설정을 확인해 주세요.');
-                        });
+                    if (trip.shareCode && this.ready.has(trip.shareCode)) this.pushOne(trip.shareCode);
                 });
+            },
+
+            // 서버의 최신 내용을 읽어 이 기기 내용과 합친 뒤 한 번에 저장 (트랜잭션)
+            async pushOne(code) {
+                if (this.pushing.has(code)) { this.pushAgain.add(code); return; }
+                const key = this.keyForCode(code);
+                if (!key) return;
+                const B = this.base[code] || {};
+                const start = this.fieldsOf(tripsData[key]);
+                if (SYNC_FIELDS.every(f => start[f] === B[f])) return;   // 올릴 게 없음
+                this.pushing.add(code);
+                try {
+                    const fb = this.fb;
+                    const result = await fb.runTransaction(fb.db, async tx => {
+                        const snap = await tx.get(this.ref(code));
+                        if (!snap.exists()) throw new Error('trip gone');
+                        const server = normalizeTrip(snap.data());
+                        const merged = {}, payload = {};
+                        SYNC_FIELDS.forEach(f => {
+                            merged[f] = this.merge(f, this.parseBase(B, f), JSON.parse(start[f]), server[f]);
+                            if (JSON.stringify(merged[f]) !== JSON.stringify(server[f])) payload[f] = merged[f];
+                        });
+                        if (Object.keys(payload).length) {
+                            tx.set(this.ref(code), { ...payload, savedAt: fb.serverTimestamp(), v: 1 }, { merge: true });
+                        }
+                        return merged;
+                    });
+                    // 성공: 서버는 이제 result와 같음. 올리는 사이 이 기기에서 또 바꾼 것도 살려서 합침
+                    const nowKey = this.keyForCode(code);
+                    if (nowKey) {
+                        const trip = tripsData[nowKey];
+                        let changed = false;
+                        SYNC_FIELDS.forEach(f => {
+                            const v = this.merge(f, JSON.parse(start[f]), trip[f], result[f]);
+                            if (JSON.stringify(v) !== JSON.stringify(trip[f])) { trip[f] = v; changed = true; }
+                        });
+                        this.base[code] = this.fieldsOf(result);
+                        this.saveBase();
+                        if (changed) {
+                            saveTrips();
+                            if (currentTripKey === nowKey && !editing()) refreshTrip();
+                        }
+                    }
+                    this.setState('ok');
+                } catch (e) {
+                    this.setState('error');
+                    if (e && e.code === 'permission-denied') {
+                        toast('⚠️ 가족과 맞추지 못했어요. Firebase 규칙 설정을 확인해 주세요.');
+                    } else {
+                        // 인터넷이 끊긴 경우 등: 이 기기에 저장돼 있으니 잠시 뒤 다시 시도
+                        clearTimeout(this.retryTimer);
+                        this.retryTimer = setTimeout(() => this.schedulePush(), 15000);
+                    }
+                } finally {
+                    this.pushing.delete(code);
+                    if (this.pushAgain.delete(code)) this.schedulePush();
+                }
             },
 
             newCode() {
